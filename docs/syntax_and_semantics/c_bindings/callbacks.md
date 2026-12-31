@@ -85,6 +85,21 @@ end
 
 Note that we save the boxed callback in `@@box`. The reason is that if we don't do it, and our code doesn't reference it anymore, the GC will collect it. The C library will of course store the callback, but Crystal's GC has no way of knowing that.
 
+## Callbacks and threads
+
+SQLite holds a lock while it runs an update hook, and the lock belongs to the thread that made the call. Like many C libraries, it expects the callback to return on that same thread.
+
+A Crystal fiber can continue on a different thread after it waits or makes a blocking call, such as opening a file. If that happens inside the hook, the lock stays with the first thread, and the next call on the same connection can wait forever.
+
+Avoid waiting and blocking calls inside a callback. If a callback needs them, call the C library from an [isolated execution context](../../guides/parallelism.md#isolated), which keeps its fiber on one thread:
+
+```crystal
+context = Fiber::ExecutionContext::Isolated.new("sqlite") do
+  # Open the connection, set the hook and run the queries here.
+end
+context.wait
+```
+
 ## Raises annotation
 
 If a C function executes a user-provided callback that might raise, it must be annotated with the `@[Raises]` annotation.
